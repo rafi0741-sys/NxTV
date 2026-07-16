@@ -65,8 +65,12 @@ window.__NXTV_DESKTOP = true;
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
-        # keep console quiet-ish
-        sys.stderr.write("· " + (fmt % args) + "\n")
+        # In a --noconsole build, sys.stderr is None; guard against it.
+        try:
+            if sys.stderr:
+                sys.stderr.write("· " + (fmt % args) + "\n")
+        except Exception:
+            pass
 
     def _send(self, code, body, ctype="text/plain", extra=None):
         self.send_response(code)
@@ -200,18 +204,42 @@ class ThreadingServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
     allow_reuse_address = True
 
 
+def _say(msg):
+    try:
+        if sys.stdout:
+            sys.stdout.write(msg + "\n")
+            sys.stdout.flush()
+    except Exception:
+        pass
+
+
 def main():
     global PORT
-    # allow a custom port: python nxtv_server.py 9000
+    # allow a custom port: NXTV.exe 9000
     if len(sys.argv) > 1 and sys.argv[1].isdigit():
         PORT = int(sys.argv[1])
 
+    # find a free port automatically if the default is taken
+    import socket as _socket
+    def _free(p):
+        s = _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM)
+        try:
+            s.bind(("127.0.0.1", p)); return True
+        except OSError:
+            return False
+        finally:
+            s.close()
+    if not _free(PORT):
+        for p in range(PORT + 1, PORT + 25):
+            if _free(p):
+                PORT = p
+                break
+
     url = "http://localhost:%d/" % PORT
-    print("=" * 48)
-    print("  NXTV is starting…")
-    print("  Open:  " + url)
-    print("  (Close this window to stop the app.)")
-    print("=" * 48)
+    _say("=" * 48)
+    _say("  NXTV is starting…")
+    _say("  Open:  " + url)
+    _say("=" * 48)
 
     # open the browser shortly after the server binds
     threading.Timer(1.0, lambda: webbrowser.open(url)).start()
@@ -220,9 +248,7 @@ def main():
         with ThreadingServer(("127.0.0.1", PORT), Handler) as httpd:
             httpd.serve_forever()
     except OSError as e:
-        print("\nCould not start on port %d (%s)." % (PORT, e))
-        print("Another program may be using it. Try:  python nxtv_server.py 9000")
-        input("\nPress Enter to close…")
+        _say("Could not start on port %d (%s)." % (PORT, e))
 
 
 if __name__ == "__main__":
