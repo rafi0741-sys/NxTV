@@ -40,6 +40,7 @@ def _base_dir():
 
 HERE = _base_dir()
 INDEX = os.path.join(HERE, "index.html")
+_HLS_CACHE = None  # in-memory cache for hls.min.js fetched from CDN
 
 # Shim injected before </head>: reroutes every cross-origin fetch through /proxy.
 SHIM = """
@@ -116,7 +117,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._serve_index()
             return
 
-        # ---- Serve any sibling static file (e.g. hls.min.js) ----
+        # ---- Serve hls.min.js (fetch from CDN once, cache in memory) ----
+        if parsed.path == "/hls.min.js":
+            self._serve_hls()
+            return
+
+        # ---- Serve any sibling static file ----
         safe = os.path.normpath(parsed.path.lstrip("/"))
         fpath = os.path.join(HERE, safe)
         if os.path.isfile(fpath) and fpath.startswith(HERE):
@@ -138,6 +144,29 @@ class Handler(http.server.BaseHTTPRequestHandler):
         else:
             html = SHIM + html
         self._send(200, html, "text/html; charset=utf-8")
+
+    def _serve_hls(self):
+        # 1. bundled copy next to the app?
+        local = os.path.join(HERE, "hls.min.js")
+        if os.path.isfile(local):
+            with open(local, "rb") as f:
+                self._send(200, f.read(), "application/javascript")
+            return
+        # 2. cached in memory from a previous fetch?
+        global _HLS_CACHE
+        if _HLS_CACHE is not None:
+            self._send(200, _HLS_CACHE, "application/javascript")
+            return
+        # 3. fetch from CDN once, cache it
+        try:
+            req = urllib.request.Request(
+                "https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.5.13/hls.min.js",
+                headers={"User-Agent": "Mozilla/5.0 (NXTV)"})
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                _HLS_CACHE = resp.read()
+            self._send(200, _HLS_CACHE, "application/javascript")
+        except Exception as e:
+            self._send(502, "// could not load hls.js: %s" % e, "application/javascript")
 
     def _proxy(self, target):
         try:
