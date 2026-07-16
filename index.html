@@ -1,0 +1,1129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>NXTV</title>
+<script src="hls.min.js"></script>
+<style>
+  :root {
+    --bg: #14251b;
+    --panel: #1b3025;
+    --panel-2: #234133;
+    --line: #2f4d3c;
+    --text: #e8f0e8;
+    --muted: #8fae98;
+    --accent: #c3ec3f;
+    --accent-dim: #6f8a2a;
+    --live: #ff6b6b;
+    --focus: #c3ec3f;
+    --radius: 10px;
+    --mono: ui-monospace, "SF Mono", Menlo, monospace;
+    --sans: "Inter", system-ui, -apple-system, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: var(--sans); font-size: 18px; overflow: hidden;
+    -webkit-user-select: none; user-select: none;
+  }
+  button, input { font-family: inherit; }
+
+  /* Focus ring — the single most important thing for TV */
+  .focusable { transition: box-shadow .12s, background .12s, transform .12s; }
+  .focusable:focus, .focusable.focused {
+    outline: none;
+    box-shadow: 0 0 0 3px var(--focus), 0 0 20px rgba(195,236,63,0.4);
+    background: var(--panel-2);
+    z-index: 5;
+  }
+
+  /* ---------- Login ---------- */
+  #login {
+    position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    background:
+      radial-gradient(1400px 700px at 20% -10%, rgba(195,236,63,0.08), transparent 60%),
+      radial-gradient(1000px 600px at 100% 110%, rgba(195,236,63,0.05), transparent 60%),
+      var(--bg);
+    z-index: 100;
+  }
+  /* ---- NXTV wordmark (.nxt4 = internal class name) ---- */
+  .nxt4 { display: flex; align-items: center; justify-content: center; gap: 4px; line-height: .9;
+    font-weight: 800; font-style: italic; letter-spacing: -0.02em; }
+  .nxt4 .lg { font-size: 84px; }
+  .nxt4 .ltr { color: var(--text); }
+  .nxt4 .lime { color: var(--accent); }
+  .nxt4 .tm { color: var(--accent); font-size: 22px; font-style: normal; font-weight: 700; align-self: flex-start; margin-top: 4px; }
+  /* crossed-paddle × (SVG) */
+  .plain-x { color: var(--text); font-style: italic; font-weight: 800; margin: 0 .04em; font-size: 1.35em; display: inline-flex; align-items: center; line-height: 1; position: relative; top: -.02em; }
+  .t-remote { display: inline-block; width: .82em; height: 1.06em; vertical-align: middle; position: relative; top: -.02em; margin: 0 .01em; }
+  .t-remote svg { width: 100%; height: 100%; display: block; overflow: visible; }
+  .nxt4-tag { text-align: center; font-style: italic; font-weight: 700; color: var(--accent);
+    font-size: 22px; margin-top: 14px; letter-spacing: .01em; }
+  .nxt4-tag .dash { letter-spacing: .05em; }
+
+  .login-card { width: min(560px, 90vw); background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 44px; }
+  .brand { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+  .brand .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 14px var(--accent); }
+  .brand h1 { font-size: 26px; letter-spacing: -0.02em; font-weight: 700; }
+  .brand h1 span { color: var(--accent); }
+  .login-card p.sub { color: var(--muted); font-size: 15px; margin-bottom: 28px; }
+  .field { margin-bottom: 18px; }
+  .field label { display: block; font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin-bottom: 8px; }
+  .field input { width: 100%; padding: 15px 16px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); color: var(--text); font-size: 18px; }
+  .field input:focus { outline: none; box-shadow: 0 0 0 3px var(--focus); }
+  .btn-primary { width: 100%; padding: 16px; margin-top: 10px; background: var(--accent); color: #04160d; font-weight: 700; border: none; border-radius: var(--radius); font-size: 18px; }
+  .btn-primary.focused, .btn-primary:focus { outline: none; box-shadow: 0 0 0 3px #fff, 0 0 24px var(--accent); }
+  .btn-primary:disabled { opacity: .6; }
+  .err { color: var(--live); font-size: 15px; margin-top: 14px; min-height: 20px; }
+  .hint { color: var(--muted); font-size: 13px; margin-top: 20px; line-height: 1.6; }
+
+  /* ---------- App shell ---------- */
+  /* ---------- Home screen ---------- */
+  #home { display: none; position: fixed; inset: 0; overflow-y: auto; z-index: 60;
+    background: radial-gradient(1400px 700px at 20% -10%, rgba(195,236,63,0.08), transparent 60%), var(--bg);
+    padding: 48px 56px; }
+  #home.on { display: block; }
+  .home-head { margin-bottom: 34px; }
+  .home-sub { color: var(--muted); font-size: 15px; margin-top: 8px; }
+  .quit-btn { margin-top: 16px; padding: 10px 18px; background: var(--panel); border: 1px solid var(--line); color: var(--muted); border-radius: 10px; font-size: 14px; font-weight: 600; }
+  .quit-btn.focused, .quit-btn:focus { outline: none; box-shadow: 0 0 0 3px var(--live); color: var(--live); }
+  .home-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 20px; max-width: 1200px; }
+  .acct-card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 22px; position: relative; }
+  .acct-card.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .acct-card .badge { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase;
+    color: var(--bg); background: var(--accent); border-radius: 6px; padding: 3px 8px; margin-bottom: 12px; }
+  .acct-card .badge.xtream { background: var(--accent); }
+  .acct-card .badge.m3u_url, .acct-card .badge.m3u_file { background: #7fd0ff; }
+  .acct-card h3 { font-size: 20px; letter-spacing: -0.01em; margin-bottom: 4px; word-break: break-word; }
+  .acct-card .meta { color: var(--muted); font-size: 12.5px; font-family: var(--mono); word-break: break-all; margin-bottom: 16px; }
+  .acct-card .active-tag { position: absolute; top: 18px; right: 18px; color: var(--accent); font-size: 12px; font-weight: 700; }
+  .card-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .card-actions button { flex: 1; min-width: 84px; padding: 10px; border-radius: 8px; font-size: 13px; font-weight: 600;
+    border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  .card-actions button.primary { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+  .card-actions button.danger.focused, .card-actions button.danger:focus { box-shadow: 0 0 0 3px var(--live); }
+  .card-actions button.focused, .card-actions button:focus { outline: none; box-shadow: 0 0 0 3px var(--focus); }
+  .add-card { display: flex; align-items: center; justify-content: center; min-height: 180px; border: 2px dashed var(--line);
+    border-radius: 14px; color: var(--muted); font-size: 16px; font-weight: 600; background: transparent; }
+  .add-card.focused, .add-card:focus { outline: none; border-color: var(--accent); color: var(--accent); box-shadow: 0 0 0 2px var(--focus); }
+
+  /* ---------- Account editor modal ---------- */
+  #editor { display: none; position: fixed; inset: 0; z-index: 80; align-items: center; justify-content: center;
+    background: rgba(8,14,10,0.78); padding: 20px; overflow-y: auto; }
+  #editor.on { display: flex; }
+  .editor-card { width: min(520px, 94vw); background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 32px; }
+  .editor-card h2 { font-size: 22px; margin-bottom: 20px; }
+  .seg-h { display: flex; gap: 6px; background: var(--bg); border-radius: 10px; padding: 4px; }
+  .seg-h .src-btn { flex: 1; padding: 10px 6px; background: none; border: none; color: var(--muted); font-size: 13px; font-weight: 600; border-radius: 7px; }
+  .seg-h .src-btn.active { background: var(--panel-2); color: var(--accent); }
+  .seg-h .src-btn.focused, .seg-h .src-btn:focus { outline: none; box-shadow: 0 0 0 2px var(--focus); }
+  .file-note { color: var(--muted); font-size: 12.5px; margin-top: 8px; }
+  .editor-actions { display: flex; gap: 12px; margin-top: 12px; }
+  .editor-actions .btn-primary { flex: 1; }
+  .btn-ghost { flex: 1; padding: 16px; background: none; border: 1px solid var(--line); color: var(--text); border-radius: var(--radius); font-size: 16px; font-weight: 600; }
+  .btn-ghost.focused, .btn-ghost:focus { outline: none; box-shadow: 0 0 0 3px var(--focus); }
+  .home-btn { width: 100%; padding: 12px; margin-bottom: 14px; background: var(--panel-2); border: 1px solid var(--line);
+    color: var(--text); border-radius: 10px; font-size: 15px; font-weight: 600; }
+  .home-btn.focused, .home-btn:focus { outline: none; box-shadow: 0 0 0 3px var(--focus); color: var(--accent); }
+
+  #app { display: none; height: 100%; grid-template-columns: 260px 400px 1fr; }
+  #app.on { display: grid; }
+  .col { height: 100%; overflow-y: auto; border-right: 1px solid var(--line); scrollbar-width: none; }
+  .col::-webkit-scrollbar { display: none; }
+
+  .nav { background: var(--panel); padding: 22px 16px; }
+  .nav .brand { padding: 6px 8px 22px; }
+  .nav .brand h1 { font-size: 22px; }
+  .seg { display: flex; flex-direction: column; gap: 8px; margin-bottom: 22px; }
+  .seg button { padding: 14px 16px; background: var(--bg); border: 1px solid var(--line); color: var(--muted); font-size: 16px; font-weight: 600; border-radius: 10px; text-align: left; }
+  .seg button.active { color: var(--accent); border-color: var(--accent-dim); }
+  .cat-search, .col-head input { width: 100%; padding: 13px 14px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; color: var(--text); font-size: 15px; margin-bottom: 12px; }
+  .cat-search:focus, .col-head input:focus { outline: none; box-shadow: 0 0 0 3px var(--focus); }
+  .cat-item { padding: 13px 14px; border-radius: 10px; color: var(--muted); font-size: 16px; margin-bottom: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cat-item.active { color: var(--accent); }
+  .logout { margin-top: 22px; width: 100%; padding: 13px; background: none; border: 1px solid var(--line); color: var(--muted); border-radius: 10px; font-size: 15px; }
+  .logout.focused { color: var(--live); box-shadow: 0 0 0 3px var(--live); }
+
+  .channels { background: var(--panel); }
+  .col-head { position: sticky; top: 0; background: var(--panel); padding: 18px 16px 12px; border-bottom: 1px solid var(--line); z-index: 2; }
+  .ch-list { padding: 10px; }
+  .ch-count { padding: 6px 12px 10px; font-size: 12px; color: var(--muted); font-family: var(--mono); letter-spacing: .02em; }
+  .ch { display: flex; align-items: center; gap: 14px; padding: 13px 14px; border-radius: 10px; margin-bottom: 4px; }
+  .ch.active { background: linear-gradient(90deg, rgba(195,236,63,0.16), transparent); box-shadow: inset 3px 0 0 var(--accent); }
+  .ch img, .ch .noimg { width: 52px; height: 52px; border-radius: 9px; object-fit: contain; background: var(--bg); flex-shrink: 0; }
+  .ch .noimg { display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 20px; }
+  .ch .meta { min-width: 0; }
+  .ch .title { font-size: 16px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ch .sub { font-size: 13px; color: var(--muted); font-family: var(--mono); }
+  .fav-star { margin-left: auto; background: none; border: none; color: var(--muted); font-size: 22px; padding: 4px 8px; border-radius: 8px; flex-shrink: 0; line-height: 1; }
+  .fav-star.on { color: var(--live); }
+  .fav-star.focused, .fav-star:focus { outline: none; box-shadow: 0 0 0 2px var(--focus); color: var(--accent); }
+  .cat-item.cat-recent.active, .cat-item.cat-fav.active { color: var(--accent); }
+  .empty { padding: 50px 24px; text-align: center; color: var(--muted); font-size: 16px; line-height: 1.7; }
+
+  .stage { background: var(--bg); display: flex; flex-direction: column; overflow: hidden; }
+  .video-wrap { position: relative; background: #000; aspect-ratio: 16/9; width: 100%; }
+  .video-wrap video { width: 100%; height: 100%; background: #000; }
+  .video-wrap.fs { position: fixed; inset: 0; z-index: 90; aspect-ratio: auto; }
+  .back-overlay { display: none; position: absolute; top: 20px; left: 20px; z-index: 95;
+    padding: 14px 24px 14px 18px; background: rgba(11,18,14,0.78); border: 1.5px solid rgba(255,255,255,0.18);
+    color: var(--text); font-size: 19px; font-weight: 700; border-radius: 14px; backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px); letter-spacing: .01em; box-shadow: 0 6px 24px rgba(0,0,0,0.4); }
+  .video-wrap.fs .back-overlay { display: flex; align-items: center; gap: 4px; opacity: 1; transition: opacity .35s ease; }
+  .video-wrap.fs.controls-hidden .back-overlay { opacity: 0; pointer-events: none; }
+  .video-wrap.fs.controls-hidden { cursor: none; }
+  .back-overlay.focused, .back-overlay:focus { outline: none; box-shadow: 0 0 0 3px var(--focus), 0 0 26px rgba(195,236,63,0.5); background: rgba(11,18,14,0.94); color: var(--accent); }
+
+  /* ---------- VOD control bar ---------- */
+  .ctrlbar { position: absolute; left: 0; right: 0; bottom: 0; z-index: 94; display: none;
+    flex-direction: column; gap: 10px; padding: 40px 22px 18px;
+    background: linear-gradient(to top, rgba(8,14,10,0.92), rgba(8,14,10,0.55) 60%, transparent);
+    opacity: 1; transition: opacity .35s ease; }
+  .ctrlbar.show { display: flex; }
+  .video-wrap.controls-hidden .ctrlbar { opacity: 0; pointer-events: none; }
+  .ctrl-row { display: flex; align-items: center; gap: 14px; }
+  .ctrl-time { color: var(--text); font-size: 13px; font-family: var(--mono); min-width: 46px; text-align: center; }
+  .scrub-track { position: relative; flex: 1; height: 8px; background: rgba(255,255,255,0.22); border-radius: 6px; cursor: pointer; }
+  .scrub-track.focused, .scrub-track:focus { outline: none; box-shadow: 0 0 0 3px var(--focus); height: 10px; }
+  .scrub-buffered { position: absolute; top: 0; left: 0; height: 100%; width: 0; background: rgba(255,255,255,0.28); border-radius: 6px; }
+  .scrub-fill { position: absolute; top: 0; left: 0; height: 100%; width: 0; background: var(--accent); border-radius: 6px; }
+  .scrub-knob { position: absolute; top: 50%; left: 0; width: 16px; height: 16px; background: var(--accent);
+    border-radius: 50%; transform: translate(-50%,-50%); box-shadow: 0 0 8px rgba(195,236,63,0.6); }
+  .ctrl-buttons { gap: 10px; }
+  .ctrl-spacer { flex: 1; }
+  .cbtn { padding: 10px 14px; background: rgba(255,255,255,0.10); border: 1px solid rgba(255,255,255,0.16);
+    color: var(--text); font-size: 14px; font-weight: 600; border-radius: 9px; min-width: 46px; }
+  .cbtn.focused, .cbtn:focus { outline: none; box-shadow: 0 0 0 3px var(--focus); background: rgba(195,236,63,0.16); color: var(--accent); }
+  .cbtn.active-track { color: var(--accent); border-color: var(--accent-dim); }
+  .cbtn-play { font-size: 15px; min-width: 56px; }
+
+  /* Resume prompt */
+  .resume-prompt { display: none; position: absolute; inset: 0; z-index: 96; align-items: center; justify-content: center;
+    background: rgba(8,14,10,0.66); }
+  .resume-prompt.show { display: flex; }
+  .resume-card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 28px 32px; text-align: center; max-width: 460px; }
+  .resume-title { font-size: 19px; font-weight: 700; margin-bottom: 20px; }
+  .resume-actions { display: flex; flex-direction: column; gap: 12px; }
+  .resume-actions .btn-primary, .resume-actions .btn-ghost { width: 100%; }
+
+  /* Track picker popover */
+  .track-pop { display: none; position: absolute; right: 22px; bottom: 96px; z-index: 97;
+    background: rgba(11,18,14,0.97); border: 1px solid var(--line); border-radius: 12px; padding: 10px; min-width: 200px; max-height: 40vh; overflow-y: auto; }
+  .track-pop.show { display: block; }
+  .track-pop-title { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 6px 10px 8px; }
+  .track-item { padding: 11px 12px; border-radius: 8px; font-size: 14px; color: var(--text); }
+  .track-item.focused, .track-item:focus { outline: none; box-shadow: 0 0 0 2px var(--focus); background: var(--panel-2); }
+  .track-item.sel { color: var(--accent); }
+  .track-item.sel::before { content: "✓ "; }
+  .video-placeholder { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; color: var(--muted); text-align: center; }
+  .video-placeholder .ico { font-size: 54px; opacity: .5; }
+  .now { padding: 24px 28px; border-top: 1px solid var(--line); overflow-y: auto; flex: 1; scrollbar-width: none; }
+  .now::-webkit-scrollbar { display: none; }
+  .now .live-tag { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; letter-spacing: 0.06em; color: var(--live); text-transform: uppercase; margin-bottom: 10px; }
+  .now .live-tag .pulse { width: 9px; height: 9px; border-radius: 50%; background: var(--live); animation: pulse 1.6s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
+  .now h2 { font-size: 26px; letter-spacing: -0.02em; margin-bottom: 8px; }
+  .now .now-sub { color: var(--muted); font-size: 15px; font-family: var(--mono); }
+  .now .buffering { color: var(--accent); font-size: 14px; margin-top: 14px; }
+  .now .stream-err { color: var(--live); font-size: 15px; margin-top: 14px; line-height: 1.5; }
+
+  .loading-bar { position: fixed; top: 0; left: 0; height: 3px; background: var(--accent); width: 0; transition: width .3s; z-index: 200; box-shadow: 0 0 8px var(--accent); }
+</style>
+</head>
+<body>
+
+<div class="loading-bar" id="loadbar"></div>
+
+<div id="login">
+  <div class="login-card">
+    <div class="nxt4 lg">
+      <span class="ltr">N</span>
+      <span class="plain-x">&times;</span>
+      <span class="t-remote"><svg viewBox="0 0 150 190"><g transform="skewX(-8)"><rect x="12" y="8" width="126" height="46" rx="16" fill="var(--text)"/><rect x="54" y="46" width="42" height="138" rx="20" fill="var(--text)"/><circle cx="118" cy="31" r="10" fill="var(--accent)"/><circle cx="66" cy="86" r="5" fill="var(--bg)"/><circle cx="84" cy="86" r="5" fill="var(--bg)"/><circle cx="66" cy="108" r="5" fill="var(--bg)"/><circle cx="84" cy="108" r="5" fill="var(--bg)"/><rect x="64" y="140" width="22" height="30" rx="11" fill="var(--accent)"/></g></svg></span>
+      <span class="lime">V</span>
+      <span class="tm">™</span>
+    </div>
+    <p class="sub" style="text-align:center;margin-top:22px">Sign in with your Xtream Codes account.</p>
+    <div class="field"><label>Server URL</label><input id="host" class="focusable" placeholder="http://example.com:8080" autocomplete="off" spellcheck="false"></div>
+    <div class="field"><label>Username</label><input id="user" class="focusable" autocomplete="off" spellcheck="false"></div>
+    <div class="field"><label>Password</label><input id="pass" class="focusable" type="password" autocomplete="off"></div>
+    <button class="btn-primary focusable" id="loginBtn">Connect</button>
+    <div class="err" id="loginErr"></div>
+    <p class="hint">Use the D-pad to move, center button to select. Credentials stay on this device.</p>
+  </div>
+</div>
+
+<!-- HOME SCREEN -->
+<div id="home">
+  <div class="home-head">
+    <div class="nxt4" style="font-size:34px">
+      <span class="ltr">N</span><span class="plain-x">&times;</span><span class="t-remote"><svg viewBox="0 0 150 190"><g transform="skewX(-8)"><rect x="12" y="8" width="126" height="46" rx="16" fill="var(--text)"/><rect x="54" y="46" width="42" height="138" rx="20" fill="var(--text)"/><circle cx="118" cy="31" r="10" fill="var(--accent)"/><circle cx="66" cy="86" r="5" fill="var(--bg)"/><circle cx="84" cy="86" r="5" fill="var(--bg)"/><circle cx="66" cy="108" r="5" fill="var(--bg)"/><circle cx="84" cy="108" r="5" fill="var(--bg)"/><rect x="64" y="140" width="22" height="30" rx="11" fill="var(--accent)"/></g></svg></span><span class="lime">V</span><span class="tm" style="font-size:13px">™</span>
+    </div>
+    <div class="home-sub">Your playlists &amp; accounts</div>
+    <button class="quit-btn focusable" id="quitBtn" style="display:none">⏻ Quit NXTV</button>
+  </div>
+  <div class="home-grid" id="homeGrid"></div>
+</div>
+
+<!-- ACCOUNT EDITOR MODAL -->
+<div id="editor">
+  <div class="editor-card">
+    <h2 id="editorTitle">Add account</h2>
+    <div class="field">
+      <label>Source type</label>
+      <div class="seg-h">
+        <button class="src-btn focusable active" data-src="xtream">Xtream Codes</button>
+        <button class="src-btn focusable" data-src="m3u_url">M3U URL</button>
+        <button class="src-btn focusable" data-src="m3u_file">M3U File</button>
+      </div>
+    </div>
+    <div class="field"><label>Name (label)</label><input id="e_name" class="focusable" placeholder="My provider" autocomplete="off"></div>
+
+    <div class="src-fields" data-for="xtream">
+      <div class="field"><label>Server URL</label><input id="e_host" class="focusable" placeholder="http://example.com:8080" autocomplete="off" spellcheck="false"></div>
+      <div class="field"><label>Username</label><input id="e_user" class="focusable" autocomplete="off" spellcheck="false"></div>
+      <div class="field"><label>Password</label><input id="e_pass" class="focusable" type="password" autocomplete="off"></div>
+    </div>
+    <div class="src-fields" data-for="m3u_url" style="display:none">
+      <div class="field"><label>M3U Playlist URL</label><input id="e_m3uurl" class="focusable" placeholder="http://example.com/playlist.m3u" autocomplete="off" spellcheck="false"></div>
+    </div>
+    <div class="src-fields" data-for="m3u_file" style="display:none">
+      <div class="field"><label>M3U File</label>
+        <input id="e_m3ufile" type="file" accept=".m3u,.m3u8,audio/x-mpegurl,application/x-mpegurl" class="focusable">
+        <div class="file-note" id="e_filenote">No file chosen.</div>
+      </div>
+    </div>
+
+    <div class="editor-actions">
+      <button class="btn-primary focusable" id="e_save">Save</button>
+      <button class="btn-ghost focusable" id="e_cancel">Cancel</button>
+    </div>
+    <div class="err" id="e_err"></div>
+  </div>
+</div>
+
+<div id="app">
+  <div class="col nav" data-col="0">
+    <div class="nxt4" style="justify-content:flex-start;padding:6px 8px 22px;font-size:30px">
+      <span class="ltr">N</span><span class="plain-x">&times;</span><span class="t-remote"><svg viewBox="0 0 150 190"><g transform="skewX(-8)"><rect x="12" y="8" width="126" height="46" rx="16" fill="var(--text)"/><rect x="54" y="46" width="42" height="138" rx="20" fill="var(--text)"/><circle cx="118" cy="31" r="10" fill="var(--accent)"/><circle cx="66" cy="86" r="5" fill="var(--bg)"/><circle cx="84" cy="86" r="5" fill="var(--bg)"/><circle cx="66" cy="108" r="5" fill="var(--bg)"/><circle cx="84" cy="108" r="5" fill="var(--bg)"/><rect x="64" y="140" width="22" height="30" rx="11" fill="var(--accent)"/></g></svg></span><span class="lime">V</span><span class="tm" style="font-size:11px;margin-top:2px">™</span>
+    </div>
+    <button class="home-btn focusable" id="homeBtn">⌂ Home</button>
+    <div class="seg">
+      <button data-type="live" class="active focusable">Live TV</button>
+      <button data-type="vod" class="focusable">Movies</button>
+      <button data-type="series" class="focusable">Series</button>
+    </div>
+    <input class="cat-search focusable" id="catSearch" placeholder="Filter categories…">
+    <div id="catList"></div>
+    <button class="logout focusable" id="logout">Sign out</button>
+  </div>
+
+  <div class="col channels" data-col="1">
+    <div class="col-head"><input id="chSearch" class="focusable" placeholder="Search in selection…"></div>
+    <div class="ch-list" id="chList"><div class="empty">Pick a category.</div></div>
+  </div>
+
+  <div class="col stage" data-col="2">
+    <div class="video-wrap" id="videoWrap">
+      <button class="back-overlay focusable" id="backBtn">← Back</button>
+      <video id="video" playsinline></video>
+      <div class="video-placeholder" id="placeholder"><div class="ico">▶</div><div>Select a channel to start</div></div>
+
+      <!-- Resume prompt (VOD only) -->
+      <div class="resume-prompt" id="resumePrompt">
+        <div class="resume-card">
+          <div class="resume-title" id="resumeTitle">Resume playback?</div>
+          <div class="resume-actions">
+            <button class="btn-primary focusable" id="resumeBtn">Resume from <span id="resumeAt">0:00</span></button>
+            <button class="btn-ghost focusable" id="restartBtn">Play from beginning</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- VOD control bar -->
+      <div class="ctrlbar" id="ctrlbar">
+        <div class="ctrl-row ctrl-scrub">
+          <span class="ctrl-time" id="curTime">0:00</span>
+          <div class="scrub-track focusable" id="scrub" tabindex="0">
+            <div class="scrub-buffered" id="scrubBuf"></div>
+            <div class="scrub-fill" id="scrubFill"></div>
+            <div class="scrub-knob" id="scrubKnob"></div>
+          </div>
+          <span class="ctrl-time" id="durTime">0:00</span>
+        </div>
+        <div class="ctrl-row ctrl-buttons">
+          <button class="cbtn focusable" id="btnRew" title="Rewind 10s">« 10</button>
+          <button class="cbtn cbtn-play focusable" id="btnPlay" title="Play/Pause">❚❚</button>
+          <button class="cbtn focusable" id="btnFwd" title="Forward 10s">10 »</button>
+          <button class="cbtn focusable" id="btnNext" title="Next episode" style="display:none">Next ▶</button>
+          <div class="ctrl-spacer"></div>
+          <button class="cbtn focusable" id="btnAudio" title="Audio track">🔊 Audio</button>
+          <button class="cbtn focusable" id="btnCaps" title="Subtitles">CC</button>
+          <button class="cbtn focusable" id="btnFs" title="Fullscreen">⛶</button>
+        </div>
+      </div>
+
+      <!-- Track picker popover (audio / captions) -->
+      <div class="track-pop" id="trackPop">
+        <div class="track-pop-title" id="trackPopTitle">Audio</div>
+        <div id="trackList"></div>
+      </div>
+    </div>
+    <div class="now" id="now"><div class="empty" style="text-align:left;padding:0">Nothing playing yet.</div></div>
+  </div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const loadbar = $('#loadbar');
+let progress=0, progTimer=null;
+function startLoad(){ progress=8; loadbar.style.width='8%'; clearInterval(progTimer); progTimer=setInterval(()=>{progress=Math.min(progress+Math.random()*12,88);loadbar.style.width=progress+'%';},300); }
+function endLoad(){ clearInterval(progTimer); loadbar.style.width='100%'; setTimeout(()=>loadbar.style.width='0',350); }
+
+/* ---------- Multi-account storage ---------- */
+const store = {
+  get accounts(){ try{return JSON.parse(localStorage.getItem('nxtv_accounts'))||[];}catch{return [];} },
+  set accounts(v){ localStorage.setItem('nxtv_accounts',JSON.stringify(v)); },
+  get activeId(){ return localStorage.getItem('nxtv_active')||null; },
+  set activeId(v){ if(v) localStorage.setItem('nxtv_active',v); else localStorage.removeItem('nxtv_active'); },
+  // legacy single-account fallback
+  get creds(){ try{return JSON.parse(localStorage.getItem('xtream_creds'));}catch{return null;} },
+  clearLegacy(){ localStorage.removeItem('xtream_creds'); }
+};
+// migrate an old single xtream_creds into the accounts list once
+(function migrate(){
+  const legacy=store.creds;
+  if(legacy && !store.accounts.length){
+    const acc={id:'acc_'+Date.now(),type:'xtream',name:legacy.host.replace(/^https?:\/\//,''),
+      host:legacy.host,user:legacy.user,pass:legacy.pass};
+    store.accounts=[acc]; store.activeId=acc.id; store.clearLegacy();
+  }
+})();
+
+function getAccounts(){ return store.accounts; }
+function getAccount(id){ return store.accounts.find(a=>a.id===id)||null; }
+function saveAccount(acc){
+  const list=store.accounts; const i=list.findIndex(a=>a.id===acc.id);
+  if(i>=0) list[i]=acc; else list.push(acc);
+  store.accounts=list;
+}
+function deleteAccount(id){
+  store.accounts=store.accounts.filter(a=>a.id!==id);
+  if(store.activeId===id) store.activeId=store.accounts[0]?.id||null;
+}
+
+/* ---------- Recents & Favorites (per account, per tab) ---------- */
+const RECENT_CAP=30;
+function recentsKey(type){ return 'nxtv_recent_'+(store.activeId||'x')+'_'+type; }
+function getRecents(type){ try{return JSON.parse(localStorage.getItem(recentsKey(type)))||[];}catch{return [];} }
+function pushRecent(type, item){
+  // store a lightweight snapshot so we can render without re-fetching
+  const snap={stream_id:item.stream_id, series_id:item.series_id, name:item.name,
+              stream_icon:item.stream_icon||item.cover||'', group:item.group||'', container_extension:item.container_extension||''};
+  const id=snap.stream_id||snap.series_id;
+  let list=getRecents(type).filter(x=>(x.stream_id||x.series_id)!==id);
+  list.unshift(snap);
+  list=list.slice(0,RECENT_CAP);
+  try{ localStorage.setItem(recentsKey(type), JSON.stringify(list)); }catch{}
+}
+function favKey(){ return 'nxtv_fav_'+(store.activeId||'x')+'_live'; }
+function getFavs(){ try{return JSON.parse(localStorage.getItem(favKey()))||[];}catch{return [];} }
+function isFav(id){ return getFavs().some(x=>(x.stream_id)===id); }
+function toggleFav(item){
+  const id=item.stream_id;
+  let list=getFavs();
+  if(list.some(x=>x.stream_id===id)){ list=list.filter(x=>x.stream_id!==id); }
+  else { list.unshift({stream_id:id, name:item.name, stream_icon:item.stream_icon||'', group:item.group||''}); }
+  try{ localStorage.setItem(favKey(), JSON.stringify(list)); }catch{}
+  return isFav(id);
+}
+
+let CREDS=null;         // active account object
+let M3U={streams:[],cats:{}}; // parsed M3U cache for the active M3U account
+let state={ type:'live', cats:[], activeCat:null, channels:[], activeCh:null };
+let hls=null;
+const enc=encodeURIComponent;
+const esc=s=>String(s??'').replace(/[&<>"]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]));
+
+/* ---------- M3U parsing ---------- */
+function parseM3U(text){
+  const lines=text.split(/\r?\n/); const streams=[]; let cur=null; let id=0;
+  for(let raw of lines){
+    const line=raw.trim();
+    if(line.startsWith('#EXTINF')){
+      const comma=line.indexOf(',');
+      const name=comma>=0?line.slice(comma+1).trim():'Untitled';
+      const attr=k=>{const m=line.match(new RegExp(k+'="([^"]*)"','i'));return m?m[1]:'';};
+      cur={stream_id:++id,name,stream_icon:attr('tvg-logo'),group:attr('group-title')||'Ungrouped'};
+    } else if(line && !line.startsWith('#')){
+      if(cur){ cur.url=line; streams.push(cur); cur=null; }
+      else { streams.push({stream_id:++id,name:(line.split('/').pop()||'Stream'),url:line,group:'Ungrouped',stream_icon:''}); }
+    }
+  }
+  return streams;
+}
+function m3uCategories(streams){
+  const seen=new Map();
+  for(const s of streams){ const g=s.group||'Ungrouped';
+    if(!seen.has(g)) seen.set(g,{category_id:g,category_name:g}); }
+  return [...seen.values()];
+}
+
+function apiBase(){ return `${CREDS.host}/player_api.php?username=${enc(CREDS.user)}&password=${enc(CREDS.pass)}`; }
+async function api(params){ const r=await fetch(`${apiBase()}&${params}`); if(!r.ok)throw new Error('HTTP '+r.status); return r.json(); }
+
+/* ---------- Account activation ---------- */
+// Validate + load an Xtream account (returns user_info)
+async function xtreamVerify(acc){
+  const host=acc.host.replace(/\/+$/,'');
+  const r=await fetch(`${host}/player_api.php?username=${enc(acc.user)}&password=${enc(acc.pass)}`);
+  if(!r.ok)throw new Error('Server returned '+r.status);
+  const d=await r.json();
+  if(!d.user_info||d.user_info.auth===0)throw new Error('Invalid username or password.');
+  if(d.user_info.status&&d.user_info.status.toLowerCase()!=='active')throw new Error('Account status: '+d.user_info.status);
+  return d;
+}
+// Fetch + parse an M3U account (URL or stored file text)
+async function m3uLoad(acc){
+  let text;
+  if(acc.type==='m3u_file'){
+    if(!acc.m3uText) throw new Error('No stored playlist file.');
+    text=acc.m3uText;
+  } else {
+    const r=await fetch(acc.url);
+    if(!r.ok)throw new Error('Could not fetch playlist ('+r.status+').');
+    text=await r.text();
+  }
+  const streams=parseM3U(text);
+  if(!streams.length) throw new Error('No channels found in playlist.');
+  return streams;
+}
+
+// Activate an account and enter the player. reload=true forces re-fetch.
+async function activateAccount(id, reload){
+  const acc=getAccount(id); if(!acc) return;
+  startLoad();
+  try{
+    if(acc.type==='xtream'){
+      await xtreamVerify(acc);
+      CREDS={type:'xtream',host:acc.host.replace(/\/+$/,''),user:acc.user,pass:acc.pass};
+    } else { // m3u_url or m3u_file
+      const streams=await m3uLoad(acc);
+      M3U={streams,cats:{}};
+      CREDS={type:'m3u',name:acc.name};
+    }
+    store.activeId=id;
+    endLoad();
+    enterApp();
+  }catch(e){
+    endLoad();
+    alert('Could not load "'+acc.name+'": '+(e.message.includes('Failed to fetch')?'Server unreachable or blocked.':e.message));
+    showHome();
+  }
+}
+
+/* ---------- Home screen ---------- */
+function showHome(){
+  $('#login').style.display='none';
+  $('#editor').classList.remove('on');
+  $('#app').classList.remove('on');
+  $('#home').classList.add('on');
+  renderHome();
+  setTimeout(()=>{ const f=$('#home .focusable'); if(f) focusEl(f); },80);
+}
+function renderHome(){
+  const grid=$('#homeGrid'); grid.innerHTML='';
+  const accts=getAccounts();
+  accts.forEach(acc=>{
+    const active=acc.id===store.activeId;
+    const card=document.createElement('div');
+    card.className='acct-card'+(active?' active':'');
+    const typeLabel = acc.type==='xtream'?'Xtream':(acc.type==='m3u_url'?'M3U URL':'M3U File');
+    const meta = acc.type==='xtream' ? esc(acc.host)
+               : acc.type==='m3u_url' ? esc(acc.url)
+               : (acc.m3uText? (acc.m3uName||'local file')+' · '+(acc.m3uCount||'?')+' ch' : 'local file');
+    card.innerHTML =
+      `<span class="badge ${acc.type}">${typeLabel}</span>`+
+      (active?'<span class="active-tag">● Active</span>':'')+
+      `<h3>${esc(acc.name||'Untitled')}</h3>`+
+      `<div class="meta">${meta}</div>`+
+      `<div class="card-actions">
+         <button class="primary focusable" data-act="open">${active?'Open':'Use'}</button>
+         <button class="focusable" data-act="reload">Reload</button>
+         <button class="focusable" data-act="edit">Edit</button>
+         <button class="danger focusable" data-act="del">Delete</button>
+       </div>`;
+    card.querySelector('[data-act=open]').onclick=()=>activateAccount(acc.id,false);
+    card.querySelector('[data-act=reload]').onclick=()=>activateAccount(acc.id,true);
+    card.querySelector('[data-act=edit]').onclick=()=>openEditor(acc.id);
+    card.querySelector('[data-act=del]').onclick=()=>{
+      if(confirm('Delete "'+(acc.name||'this account')+'"?')){ deleteAccount(acc.id); renderHome(); }
+    };
+    grid.appendChild(card);
+  });
+  const add=document.createElement('button');
+  add.className='add-card focusable'; add.textContent='+  Add account';
+  add.onclick=()=>openEditor(null);
+  grid.appendChild(add);
+}
+$('#homeBtn').addEventListener('click', ()=>{ if(hls){hls.destroy();hls=null;} const v=$('#video'); if(v){v.pause();v.removeAttribute('src');v.load();} showHome(); });
+// Desktop (exe) quit button
+if(window.__NXTV_DESKTOP){
+  const qb=$('#quitBtn'); if(qb){ qb.style.display='inline-block';
+    qb.addEventListener('click',()=>{ if(confirm('Quit NXTV?')){ fetch('/quit').catch(()=>{}); document.body.innerHTML='<div style=\"color:#8fae98;font-family:sans-serif;padding:60px;text-align:center;font-size:18px\">NXTV closed. You can close this tab.</div>'; } });
+  }
+}
+
+/* ---------- Account editor ---------- */
+let editingId=null, pickedSrc='xtream', pickedFile=null;
+function setSrc(src){
+  pickedSrc=src;
+  document.querySelectorAll('.src-btn').forEach(b=>b.classList.toggle('active',b.dataset.src===src));
+  document.querySelectorAll('.src-fields').forEach(f=>f.style.display = f.dataset.for===src?'':'none');
+}
+document.querySelectorAll('.src-btn').forEach(b=> b.onclick=()=>setSrc(b.dataset.src));
+$('#e_m3ufile').addEventListener('change',e=>{
+  pickedFile=e.target.files[0]||null;
+  $('#e_filenote').textContent = pickedFile? pickedFile.name+' selected' : 'No file chosen.';
+});
+function openEditor(id){
+  editingId=id;
+  const acc=id?getAccount(id):null;
+  $('#editorTitle').textContent = acc?'Edit account':'Add account';
+  $('#e_err').textContent='';
+  pickedFile=null; $('#e_filenote').textContent='No file chosen.'; $('#e_m3ufile').value='';
+  $('#e_name').value=acc?.name||'';
+  $('#e_host').value=acc?.host||''; $('#e_user').value=acc?.user||''; $('#e_pass').value=acc?.pass||'';
+  $('#e_m3uurl').value=acc?.url||'';
+  setSrc(acc?.type || 'xtream');
+  $('#home').classList.remove('on'); $('#login').style.display='none';
+  $('#editor').classList.add('on');
+  setTimeout(()=>focusEl($('#e_name')),80);
+}
+function closeEditor(){ $('#editor').classList.remove('on'); showHome(); }
+$('#e_cancel').addEventListener('click',closeEditor);
+$('#e_save').addEventListener('click',async()=>{
+  const err=$('#e_err'); err.textContent='';
+  const name=$('#e_name').value.trim();
+  const src=pickedSrc;
+  const base={ id: editingId || ('acc_'+Date.now()), type: src, name };
+  try{
+    if(src==='xtream'){
+      let host=$('#e_host').value.trim(); const user=$('#e_user').value.trim(), pass=$('#e_pass').value.trim();
+      if(!host||!user||!pass){err.textContent='Fill in server, username and password.';return;}
+      if(!/^https?:\/\//i.test(host)) host='http://'+host;
+      Object.assign(base,{host,user,pass});
+      if(!base.name) base.name=host.replace(/^https?:\/\//,'');
+    } else if(src==='m3u_url'){
+      const url=$('#e_m3uurl').value.trim();
+      if(!url){err.textContent='Enter the M3U playlist URL.';return;}
+      Object.assign(base,{url});
+      if(!base.name) base.name=url.split('/').pop()||'M3U playlist';
+    } else { // m3u_file
+      const existing=editingId?getAccount(editingId):null;
+      if(pickedFile){
+        const text=await pickedFile.text();
+        const streams=parseM3U(text);
+        if(!streams.length){err.textContent='That file has no channels.';return;}
+        Object.assign(base,{m3uText:text,m3uName:pickedFile.name,m3uCount:streams.length});
+        if(!base.name) base.name=pickedFile.name.replace(/\.(m3u8?|txt)$/i,'');
+      } else if(existing&&existing.m3uText){
+        Object.assign(base,{m3uText:existing.m3uText,m3uName:existing.m3uName,m3uCount:existing.m3uCount});
+      } else {
+        err.textContent='Choose an M3U file.';return;
+      }
+    }
+    saveAccount(base);
+    closeEditor();
+  }catch(e){ err.textContent=e.message||'Could not save.'; }
+});
+
+/* ---------- Login (first-run single form still available) ---------- */
+$('#loginBtn').addEventListener('click',async()=>{
+  const btn=$('#loginBtn'),err=$('#loginErr'); err.textContent='';
+  const host=$('#host').value,user=$('#user').value,pass=$('#pass').value;
+  if(!host||!user||!pass){err.textContent='Fill in all fields.';return;}
+  btn.disabled=true;btn.textContent='Connecting…';startLoad();
+  try{
+    const acc={id:'acc_'+Date.now(),type:'xtream',name:host.replace(/^https?:\/\//,'').trim(),
+      host:host.trim(),user:user.trim(),pass:pass.trim()};
+    await xtreamVerify(acc);
+    saveAccount(acc); store.activeId=acc.id;
+    endLoad();
+    CREDS={type:'xtream',host:acc.host.replace(/\/+$/,''),user:acc.user,pass:acc.pass};
+    enterApp();
+  }
+  catch(e){ endLoad(); err.textContent=e.message.includes('Failed to fetch')?'Could not reach server. Check the URL and port.':e.message; }
+  finally{ btn.disabled=false; btn.textContent='Connect'; }
+});
+$('#logout').addEventListener('click',()=>{
+  if(hls){hls.destroy();hls=null;}
+  $('#app').classList.remove('on');
+  showHome();
+});
+function enterApp(){
+  $('#login').style.display='none'; $('#home').classList.remove('on'); $('#editor').classList.remove('on');
+  $('#app').classList.add('on');
+  // M3U has no Movies/Series tabs — hide them
+  const isM3u=CREDS.type==='m3u';
+  document.querySelector('.seg button[data-type=vod]').style.display=isM3u?'none':'';
+  document.querySelector('.seg button[data-type=series]').style.display=isM3u?'none':'';
+  state.type='live'; state.activeCat=null; state.channels=[];
+  document.querySelectorAll('.seg button').forEach(x=>x.classList.remove('active'));
+  document.querySelector('.seg button[data-type=live]').classList.add('active');
+  $('#chList').innerHTML='<div class="empty">Pick a category.</div>';
+  loadCategories(); setTimeout(()=>focusFirstInCol(0),100);
+}
+
+/* ---------- Categories ---------- */
+const catAction={live:'get_live_categories',vod:'get_vod_categories',series:'get_series_categories'};
+const streamAction={live:'get_live_streams',vod:'get_vod_streams',series:'get_series'};
+async function loadCategories(){
+  const list=$('#catList'); list.innerHTML='<div class="empty">Loading…</div>'; startLoad();
+  try{
+    if(CREDS.type==='m3u'){
+      // M3U has no live/vod/series split — treat everything as "live"
+      state.cats = m3uCategories(M3U.streams);
+    } else {
+      const c=await api('action='+catAction[state.type]);
+      state.cats=Array.isArray(c)?c:[];
+    }
+    renderCategories();
+  }
+  catch{ list.innerHTML='<div class="empty">Failed to load.</div>'; } finally{ endLoad(); }
+}
+function renderCategories(){
+  const q=$('#catSearch').value.toLowerCase(), list=$('#catList');
+  list.innerHTML='';
+  const pin=(id,label,cls)=>{
+    const d=document.createElement('div');
+    d.className='cat-item focusable'+(state.activeCat===id?' active':'')+(cls?' '+cls:'');
+    d.tabIndex=0; d.innerHTML='<span class="name">'+label+'</span>';
+    d.onclick=()=>{ state.activeCat=id; renderCategories(); loadChannels(id); };
+    list.appendChild(d);
+  };
+  // Pinned pseudo-categories (respect the filter text)
+  if('all'.includes(q)||q==='') pin('__all__','★ All');
+  if(('recent'.includes(q)||q==='') && getRecents(state.type).length) pin('__recent__','⟳ Recent','cat-recent');
+  if(state.type==='live' && ('favorites'.includes(q)||q==='') && getFavs().length) pin('__fav__','♥ Favorites','cat-fav');
+
+  const f=state.cats.filter(c=>c.category_name.toLowerCase().includes(q));
+  if(!f.length && !list.children.length){list.innerHTML='<div class="empty">No categories.</div>';return;}
+  f.forEach(c=>{
+    const d=document.createElement('div');
+    d.className='cat-item focusable'+(state.activeCat===c.category_id?' active':'');
+    d.tabIndex=0; d.textContent=c.category_name;
+    d.onclick=()=>{ state.activeCat=c.category_id; renderCategories(); loadChannels(c.category_id); };
+    list.appendChild(d);
+  });
+}
+$('#catSearch').addEventListener('input',renderCategories);
+
+/* ---------- Channels ---------- */
+async function loadChannels(catId){
+  const list=$('#chList'); list.innerHTML='<div class="empty">Loading channels…</div>'; startLoad();
+  try{
+    if(catId==='__recent__'){ state.channels=getRecents(state.type).slice(); renderChannels(); return; }
+    if(catId==='__fav__'){ state.channels=getFavs().slice(); renderChannels(); return; }
+    if(CREDS.type==='m3u'){
+      state.channels = catId==='__all__' ? M3U.streams.slice()
+                                         : M3U.streams.filter(s=>(s.group||'Ungrouped')===catId);
+    } else {
+      // "All" = fetch every stream in this tab (omit category_id); otherwise fetch just the category
+      const q = catId==='__all__' ? `action=${streamAction[state.type]}`
+                                   : `action=${streamAction[state.type]}&category_id=${catId}`;
+      const s=await api(q);
+      state.channels=Array.isArray(s)?s:[];
+    }
+    renderChannels();
+  }
+  catch{ list.innerHTML='<div class="empty">Failed to load.</div>'; } finally{ endLoad(); }
+}
+const RENDER_CAP=300; // keep the DOM light on TV/tablet for huge "All" lists
+function renderChannels(){
+  const q=$('#chSearch').value.toLowerCase().trim(), list=$('#chList');
+  const items=state.channels.filter(c=>(c.name||'').toLowerCase().includes(q));
+  if(!items.length){list.innerHTML='<div class="empty">No channels.</div>';return;}
+  list.innerHTML='';
+  // count header (helpful when "All" is selected or searching a big list)
+  const head=document.createElement('div');
+  head.className='ch-count';
+  const shown=Math.min(items.length,RENDER_CAP);
+  head.textContent = items.length>RENDER_CAP
+    ? `${items.length} results · showing first ${RENDER_CAP} — type to narrow`
+    : `${items.length} result${items.length===1?'':'s'}`;
+  list.appendChild(head);
+  items.slice(0,RENDER_CAP).forEach(c=>{
+    const id=c.stream_id||c.series_id, logo=c.stream_icon||c.cover;
+    const div=document.createElement('div');
+    div.className='ch focusable'+(state.activeCh===id?' active':''); div.tabIndex=0;
+    const img=logo?`<img src="${esc(logo)}" loading="lazy" onerror="this.outerHTML='<div class=noimg>◉</div>'">`:`<div class="noimg">◉</div>`;
+    const sub=state.type==='live'?'LIVE':(c.rating?'★ '+c.rating:(state.type==='series'?'SERIES':'MOVIE'));
+    // Live channels get a favorite star toggle
+    const favBtn = state.type==='live'
+      ? `<button class="fav-star focusable${isFav(c.stream_id)?' on':''}" tabindex="0" title="Favorite" data-fav="${c.stream_id}">${isFav(c.stream_id)?'♥':'♡'}</button>`
+      : '';
+    div.innerHTML=`${img}<div class="meta"><div class="title">${esc(c.name||'Untitled')}</div><div class="sub">${sub}</div></div>${favBtn}`;
+    div.onclick=(e)=>{ if(e.target.closest('.fav-star')) return; play(c); };
+    const fb=div.querySelector('.fav-star');
+    if(fb){ fb.onclick=(e)=>{ e.stopPropagation(); const on=toggleFav(c); fb.classList.toggle('on',on); fb.textContent=on?'♥':'♡';
+      renderCategories(); // refresh so "♥ Favorites" appears/disappears
+      // if we're viewing the Favorites list and just unfavorited, refresh the list too
+      if(state.activeCat==='__fav__' && !on){ state.channels=getFavs().slice(); renderChannels(); }
+    }; }
+    list.appendChild(div);
+  });
+}
+$('#chSearch').addEventListener('input',renderChannels);
+
+/* ---------- Playback ---------- */
+function streamUrl(c){
+  if(CREDS.type==='m3u') return c.url;   // M3U streams carry their URL directly
+  const id=c.stream_id, ext=c.container_extension||(state.type==='live'?'m3u8':'mp4');
+  if(state.type==='live')return `${CREDS.host}/live/${enc(CREDS.user)}/${enc(CREDS.pass)}/${id}.m3u8`;
+  if(state.type==='vod')return `${CREDS.host}/movie/${enc(CREDS.user)}/${enc(CREDS.pass)}/${id}.${ext}`;
+  return null;
+}
+async function play(c){
+  if(state.type==='series' && CREDS.type!=='m3u')return playSeries(c);
+  currentEpId=''; episodeList=[]; updateNextBtn(); // movies/live: no episodes
+  pushRecent(state.type, c);   // remember this in Recent (per tab)
+  state.activeCh=c.stream_id; renderChannels();
+  $('#placeholder').style.display='none';
+  const url=streamUrl(c);
+  const isLive = CREDS.type==='m3u' ? (url||'').includes('.m3u8') : state.type==='live';
+  const fmt = (url||'').split('.').pop().split('?')[0].toUpperCase().slice(0,4) || 'M3U8';
+  $('#now').innerHTML=`${isLive?'<div class="live-tag"><span class="pulse"></span>Live</div>':''}<h2>${esc(c.name)}</h2><div class="now-sub">${isLive?'Live stream':'On demand'} · ${fmt}</div><div class="buffering" id="buf">Connecting…</div>`;
+  loadStream(url,isLive);
+}
+async function playSeries(c){
+  pushRecent('series', c);   // remember this series in Recent
+  state.activeCh=c.series_id; renderChannels(); $('#placeholder').style.display='none';
+  $('#now').innerHTML=`<h2>${esc(c.name)}</h2><div class="buffering">Loading episodes…</div>`;
+  try{
+    const info=await api(`action=get_series_info&series_id=${c.series_id}`);
+    const seasons=info.episodes||{}, keys=Object.keys(seasons);
+    if(!keys.length)throw new Error('No episodes found.');
+    // flat ordered list so "Next episode" works across seasons
+    episodeList=[]; 
+    keys.forEach(sk=>seasons[sk].forEach(e=>{
+      episodeList.push({ id:String(e.id), label:'S'+sk+' · '+(e.title||('Ep '+e.episode_num)),
+        url:`${CREDS.host}/series/${enc(CREDS.user)}/${enc(CREDS.pass)}/${e.id}.${e.container_extension||'mp4'}` });
+    }));
+    const ep=seasons[keys[0]][0], ext=ep.container_extension||'mp4';
+    const url=`${CREDS.host}/series/${enc(CREDS.user)}/${enc(CREDS.pass)}/${ep.id}.${ext}`;
+    let epHtml='<div class="now-sub" style="margin-top:16px">Episodes</div>';
+    keys.forEach(sk=>seasons[sk].forEach(e=>{
+      const eu=`${CREDS.host}/series/${enc(CREDS.user)}/${enc(CREDS.pass)}/${e.id}.${e.container_extension||'mp4'}`;
+      epHtml+=`<div class="ch focusable" tabindex="0" style="margin-top:6px" onclick='window.__playEp(${JSON.stringify(eu)},${JSON.stringify(String(e.id))})'><div class="noimg">▶</div><div class="meta"><div class="title">S${sk} · ${esc(e.title||('Ep '+e.episode_num))}</div></div></div>`;
+    }));
+    $('#now').innerHTML=`<h2>${esc(c.name)}</h2><div class="now-sub">${keys.length} season(s)</div><div id="buf" class="buffering">Loading…</div>${epHtml}`;
+    currentEpId=String(ep.id);
+    updateNextBtn();
+    loadStream(url,false);
+  }catch(e){ $('#now').innerHTML=`<h2>${esc(c.name)}</h2><div class="stream-err">${esc(e.message)}</div>`; }
+}
+window.__playEp=(url,epId)=>{ $('#placeholder').style.display='none'; currentEpId=epId||''; updateNextBtn(); loadStream(url,false); };
+
+// Next episode support
+function currentEpIndex(){ return episodeList.findIndex(e=>e.id===currentEpId); }
+function updateNextBtn(){
+  const i=currentEpIndex();
+  const hasNext = episodeList.length && i>=0 && i<episodeList.length-1;
+  $('#btnNext').style.display = hasNext? '' : 'none';
+}
+function playNextEpisode(){
+  const i=currentEpIndex();
+  if(i>=0 && i<episodeList.length-1){
+    const nxt=episodeList[i+1];
+    currentEpId=nxt.id; updateNextBtn();
+    $('#placeholder').style.display='none';
+    loadStream(nxt.url,false);
+    showControls();
+  }
+}
+$('#btnNext').addEventListener('click',playNextEpisode);
+
+function loadStream(url,isLive){
+  const video=$('#video');
+  if(hls){hls.destroy();hls=null;}
+  video.pause(); video.removeAttribute('src'); video.load();
+  const onErr=m=>{const b=$('#buf');if(b){b.className='stream-err';b.textContent=m;}};
+  const onReady=()=>{const b=$('#buf');if(b)b.remove();};
+  const isM3u8=url.includes('.m3u8');
+  // Show VOD controls only for on-demand (not live)
+  setVodControls(!isLive);
+  if(isM3u8&&window.Hls&&Hls.isSupported()){
+    hls=new Hls({lowLatencyMode:isLive,enableWorker:true,maxBufferLength:isLive?10:30});
+    hls.loadSource(url); hls.attachMedia(video);
+    hls.on(Hls.Events.MANIFEST_PARSED,()=>{onReady();maybeResume();video.play().catch(()=>{});populateTracks();});
+    hls.on(Hls.Events.ERROR,(_,d)=>{ if(d.fatal){ if(d.type===Hls.ErrorTypes.NETWORK_ERROR)onErr('Network error — stream offline or unreachable.'); else if(d.type===Hls.ErrorTypes.MEDIA_ERROR)hls.recoverMediaError(); else onErr('Playback failed: '+d.details); } });
+  } else {
+    video.src=url;
+    video.addEventListener('loadeddata',()=>{onReady();maybeResume();populateTracks();},{once:true});
+    video.addEventListener('error',()=>onErr('Could not play this stream.'),{once:true});
+    video.play().catch(()=>{});
+  }
+}
+
+/* ================= VOD PLAYBACK CONTROLS ================= */
+const fmtTime=s=>{ s=Math.max(0,Math.floor(s||0)); const h=Math.floor(s/3600),m=Math.floor((s%3600)/60),ss=s%60;
+  return h>0?`${h}:${String(m).padStart(2,'0')}:${String(ss).padStart(2,'0')}`:`${m}:${String(ss).padStart(2,'0')}`; };
+let isVod=false, curStreamKey=null, saveTimer=null, pendingResume=0, currentEpId='', episodeList=[];
+
+function setVodControls(on){
+  isVod=on;
+  $('#ctrlbar').classList.toggle('show', on);
+}
+function progressKey(){ // unique per account+stream
+  const acc=store.activeId||'x';
+  return 'nxtv_pos_'+acc+'_'+(state.activeCh||'')+'_'+(currentEpId||'');
+}
+function saveProgress(){
+  if(!isVod) return;
+  const v=$('#video'); if(!v.duration||isNaN(v.duration)) return;
+  // don't save if basically finished or at very start
+  if(v.currentTime<5 || v.currentTime>v.duration-15){ localStorage.removeItem(progressKey()); return; }
+  try{ localStorage.setItem(progressKey(), JSON.stringify({t:v.currentTime,d:v.duration,at:Date.now()})); }catch{}
+}
+function maybeResume(){
+  if(!isVod){ hideResume(); return; }
+  let saved=null; try{ saved=JSON.parse(localStorage.getItem(progressKey())); }catch{}
+  if(saved && saved.t>10){
+    pendingResume=saved.t;
+    $('#resumeAt').textContent=fmtTime(saved.t);
+    $('#resumePrompt').classList.add('show');
+    setTimeout(()=>focusEl($('#resumeBtn')),60);
+  } else { pendingResume=0; hideResume(); }
+}
+function hideResume(){ $('#resumePrompt').classList.remove('show'); }
+$('#resumeBtn').addEventListener('click',()=>{ const v=$('#video'); if(pendingResume) v.currentTime=pendingResume; hideResume(); v.play().catch(()=>{}); showControls(); });
+$('#restartBtn').addEventListener('click',()=>{ const v=$('#video'); v.currentTime=0; hideResume(); v.play().catch(()=>{}); showControls(); });
+
+// Play / pause
+function togglePlay(){ const v=$('#video'); if(v.paused){v.play().catch(()=>{});}else{v.pause();} }
+$('#btnPlay').addEventListener('click',togglePlay);
+// Seek
+function seek(delta){ const v=$('#video'); if(!isNaN(v.duration)) v.currentTime=Math.min(v.duration, Math.max(0, v.currentTime+delta)); showControls(); }
+$('#btnRew').addEventListener('click',()=>seek(-10));
+$('#btnFwd').addEventListener('click',()=>seek(10));
+$('#btnFs').addEventListener('click',()=>{ const vw=$('#videoWrap'); if(vw.classList.contains('fs')) exitFs(); else enterFs(); });
+// Scrubber click-to-seek
+$('#scrub').addEventListener('click',(e)=>{ const v=$('#video'); const r=$('#scrub').getBoundingClientRect();
+  const p=Math.min(1,Math.max(0,(e.clientX-r.left)/r.width)); if(!isNaN(v.duration)) v.currentTime=p*v.duration; });
+
+// time / progress updates
+const video=$('#video');
+video.addEventListener('timeupdate',()=>{
+  const v=video; if(isNaN(v.duration)) return;
+  const pct=(v.currentTime/v.duration)*100;
+  $('#scrubFill').style.width=pct+'%';
+  $('#scrubKnob').style.left=pct+'%';
+  $('#curTime').textContent=fmtTime(v.currentTime);
+  $('#durTime').textContent=fmtTime(v.duration);
+  try{ if(v.buffered.length){ $('#scrubBuf').style.width=((v.buffered.end(v.buffered.length-1)/v.duration)*100)+'%'; } }catch{}
+});
+video.addEventListener('play',()=>{ $('#btnPlay').textContent='❚❚'; clearInterval(saveTimer); saveTimer=setInterval(saveProgress,5000); });
+video.addEventListener('pause',()=>{ $('#btnPlay').textContent='►'; saveProgress(); });
+video.addEventListener('ended',()=>{ localStorage.removeItem(progressKey()); });
+
+/* ---- Audio & subtitle track pickers ---- */
+let trackMode='audio';
+function populateTracks(){
+  // reset caption UI
+  const caps=captionTracks();
+  $('#btnCaps').style.display = caps.length? '' : 'none';
+  const auds=audioTracks();
+  $('#btnAudio').style.display = auds.length>1? '' : 'none';
+}
+function audioTracks(){
+  if(hls && hls.audioTracks && hls.audioTracks.length) return hls.audioTracks.map((t,i)=>({i,label:t.name||t.lang||('Audio '+(i+1))}));
+  const v=$('#video'); const list=[];
+  if(v.audioTracks){ for(let i=0;i<v.audioTracks.length;i++){ const t=v.audioTracks[i]; list.push({i,label:t.label||t.language||('Audio '+(i+1))}); } }
+  return list;
+}
+function captionTracks(){
+  const v=$('#video'); const list=[];
+  if(v.textTracks){ for(let i=0;i<v.textTracks.length;i++){ const t=v.textTracks[i]; if(t.kind==='subtitles'||t.kind==='captions') list.push({i,label:t.label||t.language||('Subtitle '+(i+1))}); } }
+  return list;
+}
+function openTrackPop(mode){
+  trackMode=mode;
+  const pop=$('#trackPop'), list=$('#trackList');
+  $('#trackPopTitle').textContent = mode==='audio'?'Audio track':'Subtitles';
+  list.innerHTML='';
+  let items = mode==='audio'? audioTracks() : captionTracks();
+  if(mode==='caps'){ items=[{i:-1,label:'Off'}].concat(items); }
+  items.forEach(it=>{
+    const d=document.createElement('div'); d.className='track-item focusable'; d.tabIndex=0; d.textContent=it.label;
+    // mark selected
+    if(mode==='audio'){
+      const cur = hls&&hls.audioTracks? hls.audioTrack : ($('#video').audioTracks? [...$('#video').audioTracks].findIndex(t=>t.enabled):0);
+      if(cur===it.i) d.classList.add('sel');
+    } else {
+      const v=$('#video'); let activeIdx=-1;
+      if(v.textTracks){ for(let i=0;i<v.textTracks.length;i++){ if(v.textTracks[i].mode==='showing') activeIdx=i; } }
+      if(activeIdx===it.i) d.classList.add('sel');
+    }
+    d.onclick=()=>{ selectTrack(mode,it.i); pop.classList.remove('show'); };
+    list.appendChild(d);
+  });
+  pop.classList.add('show');
+  setTimeout(()=>{ const f=list.querySelector('.track-item'); if(f) focusEl(f); },50);
+}
+function selectTrack(mode,idx){
+  const v=$('#video');
+  if(mode==='audio'){
+    if(hls&&hls.audioTracks&&hls.audioTracks.length){ hls.audioTrack=idx; }
+    else if(v.audioTracks){ for(let i=0;i<v.audioTracks.length;i++) v.audioTracks[i].enabled=(i===idx); }
+  } else {
+    if(v.textTracks){ for(let i=0;i<v.textTracks.length;i++){ v.textTracks[i].mode = (i===idx?'showing':'disabled'); } }
+    $('#btnCaps').classList.toggle('active-track', idx>=0);
+  }
+}
+$('#btnAudio').addEventListener('click',()=>openTrackPop('audio'));
+$('#btnCaps').addEventListener('click',()=>openTrackPop('caps'));
+
+/* ---------- Type switch ---------- */
+document.querySelectorAll('.seg button').forEach(b=>{
+  b.onclick=()=>{
+    document.querySelectorAll('.seg button').forEach(x=>x.classList.remove('active'));
+    b.classList.add('active');
+    state.type=b.dataset.type; state.activeCat=null; state.channels=[];
+    $('#chSearch').value=''; $('#catSearch').value='';
+    $('#chList').innerHTML='<div class="empty">Pick a category.</div>';
+    loadCategories();
+  };
+});
+
+/* ================= D-PAD / REMOTE NAVIGATION ================= */
+function focusables(){ return [...document.querySelectorAll('.focusable')].filter(el=>el.offsetParent!==null); }
+function focusEl(el){ if(!el)return; document.querySelectorAll('.focused').forEach(x=>x.classList.remove('focused')); el.classList.add('focused'); el.focus({preventScroll:false}); el.scrollIntoView({block:'nearest'}); }
+function current(){ return document.querySelector('.focused')||document.activeElement; }
+function focusFirstInCol(col){ const el=document.querySelector(`[data-col="${col}"] .focusable`); focusEl(el); }
+function focusFirstInLogin(){ focusEl($('#host')); }
+
+// Geometric nearest-neighbor navigation
+function move(dir){
+  const els=focusables(); const cur=current();
+  if(!cur||!els.includes(cur)){ focusEl(els[0]); return; }
+  const cr=cur.getBoundingClientRect();
+  const cx=cr.left+cr.width/2, cy=cr.top+cr.height/2;
+  let best=null, bestScore=Infinity;
+  for(const el of els){
+    if(el===cur)continue;
+    const r=el.getBoundingClientRect();
+    const x=r.left+r.width/2, y=r.top+r.height/2;
+    const dx=x-cx, dy=y-cy;
+    let primary, cross;
+    if(dir==='right'){ if(dx<=8)continue; primary=dx; cross=Math.abs(dy); }
+    else if(dir==='left'){ if(dx>=-8)continue; primary=-dx; cross=Math.abs(dy); }
+    else if(dir==='down'){ if(dy<=8)continue; primary=dy; cross=Math.abs(dx); }
+    else { if(dy>=-8)continue; primary=-dy; cross=Math.abs(dx); }
+    const score=primary+cross*2.5; // penalize cross-axis drift
+    if(score<bestScore){ bestScore=score; best=el; }
+  }
+  if(best)focusEl(best);
+}
+
+document.addEventListener('keydown',e=>{
+  const k=e.key, code=e.keyCode;
+  const isTyping=document.activeElement&&document.activeElement.tagName==='INPUT';
+  // Media/back keys — priority: exit fullscreen video → close editor → player back to home
+  if(k==='Backspace'||k==='XF86Back'||code===10009||code===461){
+    if(isTyping) return; // let text fields handle Backspace normally
+    const vw=$('#videoWrap');
+    if(vw.classList.contains('fs')){ exitFs(); e.preventDefault(); return; }
+    if($('#editor').classList.contains('on')){ closeEditor(); e.preventDefault(); return; }
+    if($('#app').classList.contains('on')){ if(hls){hls.destroy();hls=null;} showHome(); e.preventDefault(); return; }
+    // On the home screen: let the system handle it (exit app)
+  }
+  // While in fullscreen: if a popover/resume prompt is open, let normal nav work.
+  const vw=$('#videoWrap');
+  if(vw.classList.contains('fs')){
+    const popOpen=$('#trackPop').classList.contains('show')||$('#resumePrompt').classList.contains('show');
+    if(popOpen){
+      // let arrows/enter navigate the popover normally (fall through to nav below)
+    } else if(isVod){
+      // VOD fullscreen: Left/Right = seek, OK = play/pause, Up/Down reveals control bar & moves focus
+      showControls();
+      if(k==='ArrowLeft'){ seek(-10); e.preventDefault(); return; }
+      if(k==='ArrowRight'){ seek(10); e.preventDefault(); return; }
+      if(k==='Enter'||code===13){
+        const cur=current();
+        if(cur && cur!==$('#video') && cur.classList && cur.classList.contains('focusable')){ cur.click(); e.preventDefault(); return; }
+        togglePlay(); e.preventDefault(); return;
+      }
+      if(k==='ArrowDown'){ focusEl($('#btnPlay')); e.preventDefault(); return; }
+      if(k==='ArrowUp'){ focusEl($('#backBtn')); e.preventDefault(); return; }
+      // any other key just keeps controls visible
+      e.preventDefault(); return;
+    } else {
+      // Live fullscreen: any key reveals controls, focus Back
+      showControls(); focusEl($('#backBtn')); e.preventDefault(); return;
+    }
+  }
+  if(k==='ArrowRight'){ if(!isTyping){move('right');e.preventDefault();} }
+  else if(k==='ArrowLeft'){ if(!isTyping){move('left');e.preventDefault();} }
+  else if(k==='ArrowUp'){ move('up'); e.preventDefault(); }
+  else if(k==='ArrowDown'){ move('down'); e.preventDefault(); }
+  else if(k==='Enter'||code===13){
+    const cur=current();
+    if(cur){
+      if(cur.tagName==='INPUT'){ return; } // let it type / soft keyboard
+      cur.click(); e.preventDefault();
+    }
+  }
+});
+
+// Fullscreen helpers
+let controlsTimer=null;
+function showControls(){
+  const vw=$('#videoWrap');
+  vw.classList.remove('controls-hidden');
+  clearTimeout(controlsTimer);
+  controlsTimer=setTimeout(()=>{ if(vw.classList.contains('fs')) vw.classList.add('controls-hidden'); },4000);
+}
+function enterFs(){
+  const vw=$('#videoWrap');
+  if(!($('#video').src||hls)) return;
+  vw.classList.add('fs');
+  showControls();
+  setTimeout(()=>focusEl($('#backBtn')),60); // land focus on Back so remote Back/OK is intuitive
+}
+function exitFs(){
+  const vw=$('#videoWrap');
+  clearTimeout(controlsTimer);
+  vw.classList.remove('fs','controls-hidden');
+  // return focus to the channel list (the list we came from)
+  setTimeout(()=>{ const active=document.querySelector('#chList .ch.active')||document.querySelector('#chList .ch'); if(active) focusEl(active); },60);
+}
+// Click/OK on the video:
+//  - not fullscreen: enter fullscreen
+//  - fullscreen + controls hidden: reveal controls (do NOT exit)
+//  - fullscreen + controls visible: reveal again / keep them (still don't exit)
+$('#videoWrap').addEventListener('click',(e)=>{
+  if(e.target.closest('#backBtn')) return; // Back handled separately
+  const vw=$('#videoWrap');
+  if(!vw.classList.contains('fs')){ enterFs(); }
+  else { showControls(); }   // tap in fullscreen just reveals controls
+});
+// Any pointer movement in fullscreen reveals controls too
+$('#videoWrap').addEventListener('mousemove',()=>{ if($('#videoWrap').classList.contains('fs')) showControls(); });
+// Visible Back button → exit fullscreen back to the channel list
+$('#backBtn').addEventListener('click',(e)=>{ e.stopPropagation(); exitFs(); });
+
+/* ---------- Boot ---------- */
+(function boot(){
+  if(getAccounts().length){
+    showHome();
+  } else {
+    $('#login').style.display='flex';
+    setTimeout(focusFirstInLogin,100);
+  }
+})();
+</script>
+</body>
+</html>
