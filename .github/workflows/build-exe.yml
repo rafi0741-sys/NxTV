@@ -1,0 +1,40 @@
+name: Build NXTV Windows EXE
+
+# Compiles a single standalone NXTV.exe on a Windows runner.
+# Download it from the run's "Artifacts" section. No Python needed to RUN it.
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install PyInstaller
+        run: pip install pyinstaller
+
+      - name: Build single-file EXE (windowed, index.html bundled inside)
+        run: >
+          pyinstaller
+          --onefile
+          --name NXTV
+          --icon nxtv.ico
+          --add-data "index.html;."
+          --noconsole
+          nxtv_server.py
+
+      - name: Upload EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: NXTV-windows-exe
+          path: dist/NXTV.exe
